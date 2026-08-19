@@ -9,6 +9,14 @@ if (!fs.existsSync(dbDir)) {
   fs.mkdirSync(dbDir);
 }
 
+// 如果数据库文件不存在但有种子文件，自动复制
+const dbPath = path.join(dbDir, 'nav.db');
+const seedPath = path.join(dbDir, 'nav.db.default');
+if (!fs.existsSync(dbPath) && fs.existsSync(seedPath)) {
+  fs.copyFileSync(seedPath, dbPath);
+  console.log('已从 nav.db.default 初始化数据库');
+}
+
 const db = new sqlite3.Database(path.join(dbDir, 'nav.db'));
 
 db.serialize(() => {
