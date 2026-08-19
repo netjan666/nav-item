@@ -41,11 +41,7 @@ export const addAd = (data) => axios.post(`${BASE}/ads`, data, { headers: authHe
 export const updateAd = (id, data) => axios.put(`${BASE}/ads/${id}`, data, { headers: authHeaders() });
 export const deleteAd = (id) => axios.delete(`${BASE}/ads/${id}`, { headers: authHeaders() });
 
-// 友链API
-export const getFriends = () => axios.get(`${BASE}/friends`);
-export const addFriend = (data) => axios.post(`${BASE}/friends`, data, { headers: authHeaders() });
-export const updateFriend = (id, data) => axios.put(`${BASE}/friends/${id}`, data, { headers: authHeaders() });
-export const deleteFriend = (id) => axios.delete(`${BASE}/friends/${id}`, { headers: authHeaders() });
+
 
 // 用户API
 export const getUserProfile = () => axios.get(`${BASE}/users/profile`, { headers: authHeaders() });

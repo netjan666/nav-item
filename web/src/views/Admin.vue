@@ -40,7 +40,7 @@
         <li :class="{active: page==='menu'}" @click="page='menu'; closeSider()">栏目管理</li>
         <li :class="{active: page==='card'}" @click="page='card'; closeSider()">卡片管理</li>
         <li :class="{active: page==='ad'}" @click="page='ad'; closeSider()">广告管理</li>
-        <li :class="{active: page==='friend'}" @click="page='friend'; closeSider()">友链管理</li>
+        
         <li :class="{active: page==='user'}" @click="page='user'; closeSider()">用户管理</li>
       </ul>
     </aside>
@@ -80,12 +80,10 @@
         <MenuManage v-if="page==='menu'" />
         <CardManage v-if="page==='card'" />
         <AdManage v-if="page==='ad'" />
-        <FriendLinkManage v-if="page==='friend'" />
+        
         <UserManage v-if="page==='user'" />
       </div>
-      <footer class="admin-footer">
-        <p class="admin-copyright">Copyright © 2025 Nav-Item | <a href="https://github.com/eooce/Nav-Item" target="_blank" class="footer-link">Powered by eooce</a></p>
-      </footer>
+      
     </main>
   </div>
 </template>
@@ -96,7 +94,7 @@ import { login } from '../api';
 import MenuManage from './admin/MenuManage.vue';
 import CardManage from './admin/CardManage.vue';
 import AdManage from './admin/AdManage.vue';
-import FriendLinkManage from './admin/FriendLinkManage.vue';
+
 import UserManage from './admin/UserManage.vue';
 
 const page = ref('welcome');
@@ -115,7 +113,7 @@ const pageTitle = computed(() => {
     case 'menu': return '栏目管理';
     case 'card': return '卡片管理';
     case 'ad': return '广告管理';
-    case 'friend': return '友链管理';
+    
     case 'user': return '用户管理';
     default: return '';
   }
@@ -425,26 +423,7 @@ function closeSider() {
   padding: 10px 0 0 0;
   margin-top: 0;
 }
-.admin-footer {
-  margin-top: auto;
-  text-align: center;
-  padding: 2rem 0 1rem 0;
-  background: transparent;
-}
-.admin-copyright {
-  color: #1d70cc;
-  font-size: 14px;
-  margin: 0;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-.footer-link {
-  color: #1d70cc;
-  text-decoration: none;
-  transition: color 0.2s;
-}
-.footer-link:hover {
-  color: #3218ed;
-}
+
 .password-input-wrapper {
   position: relative;
   width: 100%;
