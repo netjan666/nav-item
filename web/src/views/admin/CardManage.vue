@@ -22,11 +22,25 @@
           添加卡片
         </button>
       </div>
+      <div class="card-batch">
+        <span>已选 {{ selectedIds.length }} 张</span>
+        <select v-model="targetMenuId" class="input narrow">
+          <option value="">移动到主菜单…</option>
+          <option v-for="menu in menus" :value="menu.id" :key="menu.id">{{ menu.name }}</option>
+        </select>
+        <select v-model="targetSubMenuId" class="input narrow">
+          <option value="">主菜单</option>
+          <option v-for="subMenu in targetSubMenus" :value="subMenu.id" :key="subMenu.id">{{ subMenu.name }}</option>
+        </select>
+        <button class="btn" :disabled="!selectedIds.length || !targetMenuId" @click="batchMove">批量移动</button>
+        <button class="btn btn-danger" :disabled="!selectedIds.length" @click="batchDelete">批量删除</button>
+      </div>
     </div>
     <div class="card-card">
       <table class="card-table">
         <thead>
           <tr>
+            <th><input type="checkbox" :checked="allChecked" @change="toggleAll" /></th>
             <th>标题</th>
             <th>网址</th>
             <th>Logo链接</th>
@@ -37,6 +51,7 @@
         </thead>
         <tbody>
           <tr v-for="card in cards" :key="card.id">
+            <td><input type="checkbox" :value="card.id" v-model="selectedIds" /></td>
             <td><input v-model="card.title" @blur="updateCard(card)" class="table-input" /></td>
             <td><input v-model="card.url" @blur="updateCard(card)" class="table-input" /></td>
             <td><input v-model="card.logo_url" @blur="updateCard(card)" class="table-input" placeholder="logo链接(可选)" /></td>
@@ -64,7 +79,9 @@ import {
   getCards, 
   addCard as apiAddCard, 
   updateCard as apiUpdateCard, 
-  deleteCard as apiDeleteCard 
+  deleteCard as apiDeleteCard,
+  batchMoveCards,
+  batchDeleteCards
 } from '../../api';
 
 const menus = ref([]);
@@ -74,6 +91,36 @@ const selectedSubMenuId = ref('');
 const newCardTitle = ref('');
 const newCardUrl = ref('');
 const newCardLogo = ref('');
+const selectedIds = ref([]);
+const targetMenuId = ref('');
+const targetSubMenuId = ref('');
+
+const targetSubMenus = computed(() => {
+  if (!targetMenuId.value) return [];
+  const menu = menus.value.find(m => m.id === targetMenuId.value);
+  return menu?.subMenus || [];
+});
+
+const allChecked = computed(() => cards.value.length > 0 && selectedIds.value.length === cards.value.length);
+
+function toggleAll(e) {
+  selectedIds.value = e.target.checked ? cards.value.map(c => c.id) : [];
+}
+
+async function batchMove() {
+  if (!selectedIds.value.length || !targetMenuId.value) return;
+  await batchMoveCards({ ids: selectedIds.value, menu_id: targetMenuId.value, sub_menu_id: targetSubMenuId.value || null });
+  selectedIds.value = [];
+  loadCards();
+}
+
+async function batchDelete() {
+  if (!selectedIds.value.length) return;
+  if (!confirm(`确定删除选中的 ${selectedIds.value.length} 张卡片？`)) return;
+  await batchDeleteCards(selectedIds.value);
+  selectedIds.value = [];
+  loadCards();
+}
 
 const currentSubMenus = computed(() => {
   if (!selectedMenuId.value) return [];
@@ -96,6 +143,7 @@ watch(selectedMenuId, () => {
 });
 
 watch(selectedSubMenuId, loadCards);
+watch(targetMenuId, () => { targetSubMenuId.value = ''; });
 
 function onMenuChange() {
   selectedSubMenuId.value = '';
@@ -109,6 +157,7 @@ async function loadCards() {
   if (!selectedMenuId.value) return;
   const res = await getCards(selectedMenuId.value, selectedSubMenuId.value || null);
   cards.value = res.data;
+  selectedIds.value = [];
 }
 
 async function addCard() {
@@ -182,6 +231,15 @@ async function deleteCard(id) {
 
 .card-add {
   margin: 0 auto;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+}
+
+.card-batch {
+  margin-top: 12px;
   display: flex;
   gap: 5px;
   flex-wrap: wrap;

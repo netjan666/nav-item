@@ -28,6 +28,8 @@ export const getCards = (menuId, subMenuId = null) => {
 export const addCard = (data) => axios.post(`${BASE}/cards`, data, { headers: authHeaders() });
 export const updateCard = (id, data) => axios.put(`${BASE}/cards/${id}`, data, { headers: authHeaders() });
 export const deleteCard = (id) => axios.delete(`${BASE}/cards/${id}`, { headers: authHeaders() });
+export const batchMoveCards = (data) => axios.post(`${BASE}/cards/batch-move`, data, { headers: authHeaders() });
+export const batchDeleteCards = (ids) => axios.post(`${BASE}/cards/batch-delete`, { ids }, { headers: authHeaders() });
 
 export const uploadLogo = (file) => {
   const formData = new FormData();
