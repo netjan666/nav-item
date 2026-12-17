@@ -17,7 +17,8 @@
     
     <div class="menu-content">
       <div class="menu-list">
-        <div v-for="menu in menus" :key="menu.id" class="menu-item">
+        <div v-for="(menu, mi) in menus" :key="menu.id" class="menu-item"
+             draggable="true" @dragstart="dragMenuStart(mi)" @dragover.prevent @drop="dropMenu(mi)">
           <!-- 主菜单 -->
           <div class="main-menu">
             <div class="menu-info">
@@ -65,7 +66,8 @@
             </div>
             
             <div class="sub-menu-list" v-if="menu.subMenus && menu.subMenus.length > 0">
-              <div v-for="subMenu in menu.subMenus" :key="subMenu.id" class="sub-menu-item">
+              <div v-for="(subMenu, si) in menu.subMenus" :key="subMenu.id" class="sub-menu-item"
+                   draggable="true" @dragstart.stop="dragSubStart(menu, si)" @dragover.prevent @drop.stop="dropSub(menu, si)">
                 <div class="sub-menu-info">
                   <div class="sub-menu-icon">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -111,7 +113,8 @@ import {
   deleteMenu as apiDeleteMenu,
   addSubMenu as apiAddSubMenu,
   updateSubMenu as apiUpdateSubMenu,
-  deleteSubMenu as apiDeleteSubMenu
+  deleteSubMenu as apiDeleteSubMenu,
+  batchOrderMenus
 } from '../../api';
 
 const menus = ref([]);
@@ -170,6 +173,32 @@ async function deleteSubMenu(id) {
   if (!confirm('确定要删除这个子菜单吗？删除后将同时删除其下的所有卡片。')) return;
   await apiDeleteSubMenu(id);
   loadMenus();
+}
+
+const dragMenuIdx = ref(-1);
+const dragSub = ref(null);
+function dragMenuStart(i) { dragMenuIdx.value = i; }
+async function dropMenu(i) {
+  const from = dragMenuIdx.value;
+  if (from < 0 || from === i) return;
+  const list = [...menus.value];
+  const [moved] = list.splice(from, 1);
+  list.splice(i, 0, moved);
+  list.forEach((m, idx) => { m.order = idx + 1; });
+  menus.value = list;
+  dragMenuIdx.value = -1;
+  await batchOrderMenus('menu', list.map(m => ({ id: m.id, order: m.order })));
+}
+function dragSubStart(menu, i) { dragSub.value = { menuId: menu.id, idx: i }; }
+async function dropSub(menu, i) {
+  if (!dragSub.value || dragSub.value.menuId !== menu.id || dragSub.value.idx === i) return;
+  const list = [...menu.subMenus];
+  const [moved] = list.splice(dragSub.value.idx, 1);
+  list.splice(i, 0, moved);
+  list.forEach((m, idx) => { m.order = idx + 1; });
+  menu.subMenus = list;
+  dragSub.value = null;
+  await batchOrderMenus('sub', list.map(m => ({ id: m.id, order: m.order })));
 }
 
 function toggleSubMenu(menuId) {

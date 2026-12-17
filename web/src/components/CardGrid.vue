@@ -3,7 +3,7 @@
     <div v-for="(card, index) in cards" :key="card.id" 
          class="link-item" 
          :style="getCardStyle(index)">
-      <a :href="card.url" target="_blank" :title="getTooltip(card)">
+      <a :href="card.url" target="_blank" :title="getTooltip(card)" @click="onClick(card)">
         <img class="link-icon" :src="getLogo(card)" alt="" @error="onImgError($event, card)" loading="lazy">
         <span class="link-text">{{ truncate(card.title) }}</span>
       </a>
@@ -13,8 +13,10 @@
 
 <script setup>
 import { ref, watch, nextTick } from 'vue';
+import { clickCard } from '../api';
 
 const props = defineProps({ cards: Array });
+function onClick(card) { clickCard(card.id); }
 
 // 动画状态
 const animationClass = ref('');

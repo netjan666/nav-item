@@ -278,9 +278,11 @@ db.serialize(() => {
 
   
 
+  db.run(`ALTER TABLE cards ADD COLUMN clicks INTEGER DEFAULT 0`, [], () => {});
   db.run(`ALTER TABLE users ADD COLUMN last_login_time TEXT`, [], () => {});
   db.run(`ALTER TABLE users ADD COLUMN last_login_ip TEXT`, [], () => {});
 });
 
 
+db.dbPath = dbPath;
 module.exports = db; 

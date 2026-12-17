@@ -49,3 +49,25 @@ export const deleteAd = (id) => axios.delete(`${BASE}/ads/${id}`, { headers: aut
 export const getUserProfile = () => axios.get(`${BASE}/users/profile`, { headers: authHeaders() });
 export const changePassword = (oldPassword, newPassword) => axios.put(`${BASE}/users/password`, { oldPassword, newPassword }, { headers: authHeaders() });
 export const getUsers = () => axios.get(`${BASE}/users`, { headers: authHeaders() }); 
+// 工具（导入导出/死链/重复/图标/备份）
+export const exportJson = () => axios.get(`${BASE}/tools/export.json`, { headers: authHeaders(), responseType: 'blob' });
+export const exportHtml = () => axios.get(`${BASE}/tools/export.html`, { headers: authHeaders(), responseType: 'blob' });
+export const importFile = (file, mode) => {
+  const fd = new FormData(); fd.append('file', file); fd.append('mode', mode);
+  return axios.post(`${BASE}/tools/import`, fd, { headers: { ...authHeaders(), 'Content-Type': 'multipart/form-data' } });
+};
+export const checkLinks = () => axios.post(`${BASE}/tools/check-links`, {}, { headers: authHeaders(), timeout: 300000 });
+export const getDuplicates = () => axios.get(`${BASE}/tools/duplicates`, { headers: authHeaders() });
+export const fetchFavicon = (url) => axios.post(`${BASE}/tools/favicon`, { url }, { headers: authHeaders(), timeout: 30000 });
+export const batchFavicon = () => axios.post(`${BASE}/tools/favicon/batch`, {}, { headers: authHeaders(), timeout: 300000 });
+export const backupDb = () => axios.get(`${BASE}/tools/backup`, { headers: authHeaders(), responseType: 'blob' });
+export const restoreDb = (file) => {
+  const fd = new FormData(); fd.append('file', file);
+  return axios.post(`${BASE}/tools/restore`, fd, { headers: { ...authHeaders(), 'Content-Type': 'multipart/form-data' } });
+};
+export const batchOrderCards = (items) => axios.post(`${BASE}/cards/batch-order`, { items }, { headers: authHeaders() });
+export const batchOrderMenus = (type, items) => axios.post(`${BASE}/menus/batch-order`, { type, items }, { headers: authHeaders() });
+export const searchCards = (q) => axios.get(`${BASE}/cards/search/all`, { params: { q } });
+export const clickCard = (id) => {
+  try { navigator.sendBeacon(`${BASE}/cards/${id}/click`); } catch { axios.post(`${BASE}/cards/${id}/click`).catch(() => {}); }
+};

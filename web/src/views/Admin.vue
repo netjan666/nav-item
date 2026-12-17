@@ -42,6 +42,7 @@
         <li :class="{active: page==='ad'}" @click="page='ad'; closeSider()">广告管理</li>
         
         <li :class="{active: page==='user'}" @click="page='user'; closeSider()">用户管理</li>
+        <li :class="{active: page==='tools'}" @click="page='tools'; closeSider()">工具箱</li>
       </ul>
     </aside>
     <main class="admin-main">
@@ -82,6 +83,7 @@
         <AdManage v-if="page==='ad'" />
         
         <UserManage v-if="page==='user'" />
+        <ToolsManage v-if="page==='tools'" />
       </div>
       
     </main>
@@ -96,6 +98,7 @@ import CardManage from './admin/CardManage.vue';
 import AdManage from './admin/AdManage.vue';
 
 import UserManage from './admin/UserManage.vue';
+import ToolsManage from './admin/ToolsManage.vue';
 
 const page = ref('welcome');
 const lastLoginTime = ref('');
@@ -115,6 +118,7 @@ const pageTitle = computed(() => {
     case 'ad': return '广告管理';
     
     case 'user': return '用户管理';
+    case 'tools': return '工具箱';
     default: return '';
   }
 });

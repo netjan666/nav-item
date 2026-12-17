@@ -111,4 +111,25 @@ router.delete('/submenus/:id', auth, (req, res) => {
   });
 });
 
+// 批量更新菜单/子菜单排序（拖拽） type: menu|sub
+router.post('/batch-order', auth, (req, res) => {
+  const { type, items } = req.body || {};
+  const table = type === 'sub' ? 'sub_menus' : 'menus';
+  if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'items 不能为空' });
+  let done = 0, failed = null;
+  db.serialize(() => {
+    db.run('BEGIN TRANSACTION');
+    items.forEach(it => {
+      db.run(`UPDATE ${table} SET "order" = ? WHERE id = ?`, [Number(it.order) || 0, Number(it.id)], function (e) {
+        if (e && !failed) failed = e;
+        done += this.changes || 0;
+      });
+    });
+    db.run('COMMIT', e => {
+      if (failed || e) return res.status(500).json({ error: (failed || e).message });
+      res.json({ updated: items.length });
+    });
+  });
+});
+
 module.exports = router; 

@@ -15,6 +15,7 @@
         <input v-model="newCardTitle" placeholder="卡片标题" class="input narrow" />
         <input v-model="newCardUrl" placeholder="卡片链接" class="input wide" />
         <input v-model="newCardLogo" placeholder="logo链接(可选)" class="input wide" />
+        <button class="btn" @click="grabNewFavicon" title="按卡片链接自动抓图标">抓图标</button>
         <button class="btn" @click="addCard">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M12 5v14M5 12h14"/>
@@ -34,6 +35,8 @@
         </select>
         <button class="btn" :disabled="!selectedIds.length || !targetMenuId" @click="batchMove">批量移动</button>
         <button class="btn btn-danger" :disabled="!selectedIds.length" @click="batchDelete">批量删除</button>
+        <button class="btn" @click="sortByClicks">{{ sortClicks ? '恢复默认排序' : '按点击数排序' }}</button>
+        <span class="drag-hint">拖动行首 ⠿ 可排序</span>
       </div>
     </div>
     <div class="card-card">
@@ -46,18 +49,22 @@
             <th>Logo链接</th>
             <th>描述</th>
             <th>排序</th>
+            <th>点击</th>
             <th>操作</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="card in cards" :key="card.id">
-            <td><input type="checkbox" :value="card.id" v-model="selectedIds" /></td>
+          <tr v-for="(card, idx) in displayCards" :key="card.id"
+              draggable="true" @dragstart="dragStart(idx)" @dragover.prevent @drop="dropOn(idx)">
+            <td><span class="drag-handle" title="拖动排序">⠿</span><input type="checkbox" :value="card.id" v-model="selectedIds" /></td>
             <td><input v-model="card.title" @blur="updateCard(card)" class="table-input" /></td>
             <td><input v-model="card.url" @blur="updateCard(card)" class="table-input" /></td>
             <td><input v-model="card.logo_url" @blur="updateCard(card)" class="table-input" placeholder="logo链接(可选)" /></td>
             <td><input v-model="card.desc" @blur="updateCard(card)" class="table-input" placeholder="描述（可选）" /></td>
             <td><input v-model.number="card.order" type="number" @blur="updateCard(card)" class="table-input order-input" /></td>
+            <td>{{ card.clicks || 0 }}</td>
             <td>
+              <button class="btn btn-icon" @click="grabFavicon(card)" title="自动抓图标">图</button>
               <button class="btn btn-danger btn-icon" @click="deleteCard(card.id)" title="删除">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
@@ -81,7 +88,9 @@ import {
   updateCard as apiUpdateCard, 
   deleteCard as apiDeleteCard,
   batchMoveCards,
-  batchDeleteCards
+  batchDeleteCards,
+  batchOrderCards,
+  fetchFavicon
 } from '../../api';
 
 const menus = ref([]);
@@ -94,6 +103,45 @@ const newCardLogo = ref('');
 const selectedIds = ref([]);
 const targetMenuId = ref('');
 const targetSubMenuId = ref('');
+const sortClicks = ref(false);
+const dragIdx = ref(-1);
+
+const displayCards = computed(() => sortClicks.value
+  ? [...cards.value].sort((a, b) => (b.clicks || 0) - (a.clicks || 0))
+  : cards.value);
+
+function sortByClicks() { sortClicks.value = !sortClicks.value; }
+
+function dragStart(idx) { dragIdx.value = idx; }
+
+async function dropOn(idx) {
+  if (sortClicks.value) { alert('按点击排序时不能拖拽，先恢复默认排序'); return; }
+  const from = dragIdx.value;
+  if (from < 0 || from === idx) return;
+  const list = [...cards.value];
+  const [moved] = list.splice(from, 1);
+  list.splice(idx, 0, moved);
+  list.forEach((c, i) => { c.order = i + 1; });
+  cards.value = list;
+  dragIdx.value = -1;
+  await batchOrderCards(list.map(c => ({ id: c.id, order: c.order })));
+}
+
+async function grabFavicon(card) {
+  try {
+    const res = await fetchFavicon(card.url);
+    card.logo_url = res.data.logo_url;
+    await updateCard(card);
+  } catch (e) { alert(e.response?.data?.error || '抓图标失败'); }
+}
+
+async function grabNewFavicon() {
+  if (!newCardUrl.value) { alert('先填卡片链接'); return; }
+  try {
+    const res = await fetchFavicon(newCardUrl.value);
+    newCardLogo.value = res.data.logo_url;
+  } catch (e) { alert(e.response?.data?.error || '抓图标失败'); }
+}
 
 const targetSubMenus = computed(() => {
   if (!targetMenuId.value) return [];
@@ -238,6 +286,8 @@ async function deleteCard(id) {
   justify-content: center;
 }
 
+.drag-handle { cursor: grab; margin-right: 6px; color: #9ca3af; }
+.drag-hint { font-size: .85rem; opacity: .85; }
 .card-batch {
   margin-top: 12px;
   display: flex;

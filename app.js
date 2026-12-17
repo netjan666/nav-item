@@ -9,6 +9,7 @@ const authRoutes = require('./routes/auth');
 const adRoutes = require('./routes/ad');
 
 const userRoutes = require('./routes/user');
+const toolsRoutes = require('./routes/tools');
 const compression = require('compression');
 const app = express();
 
@@ -40,6 +41,7 @@ app.use('/api', authRoutes);
 app.use('/api/ads', adRoutes);
 
 app.use('/api/users', userRoutes);
+app.use('/api/tools', toolsRoutes);
 
 app.listen(PORT, () => {
   console.log(`server is running at http://localhost:${PORT}`);

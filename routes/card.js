@@ -117,4 +117,49 @@ router.post('/batch-delete', auth, (req, res) => {
   });
 });
 
+// 点击计数（前台上报，公开）
+router.post('/:id/click', (req, res) => {
+  db.run('UPDATE cards SET clicks = COALESCE(clicks, 0) + 1 WHERE id = ?', [req.params.id], function (err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ ok: true, changed: this.changes });
+  });
+});
+
+// 全站搜索卡片（标题/网址/描述）
+router.get('/search/all', (req, res) => {
+  const q = `%${(req.query.q || '').trim()}%`;
+  if (q === '%%') return res.json([]);
+  db.all(`SELECT c.*, m.name AS menu_name, s.name AS sub_name FROM cards c
+    LEFT JOIN sub_menus s ON s.id = c.sub_menu_id LEFT JOIN menus m ON m.id = COALESCE(c.menu_id, s.parent_id)
+    WHERE c.title LIKE ? OR c.url LIKE ? OR c.desc LIKE ?
+    ORDER BY COALESCE(c.clicks,0) DESC, c."order" LIMIT 200`, [q, q, q], (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    rows.forEach(card => {
+      card.display_logo = card.custom_logo_path ? '/uploads/' + card.custom_logo_path
+        : (card.logo_url || (card.url.replace(/\/+$/, '') + '/favicon.ico'));
+    });
+    res.json(rows);
+  });
+});
+
+// 批量更新卡片排序（拖拽）
+router.post('/batch-order', auth, (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!items.length) return res.status(400).json({ error: 'items 不能为空' });
+  let done = 0, failed = null;
+  db.serialize(() => {
+    db.run('BEGIN TRANSACTION');
+    items.forEach(it => {
+      db.run('UPDATE cards SET "order" = ? WHERE id = ?', [Number(it.order) || 0, Number(it.id)], function (e) {
+        if (e && !failed) failed = e;
+        done += this.changes || 0;
+      });
+    });
+    db.run('COMMIT', e => {
+      if (failed || e) return res.status(500).json({ error: (failed || e).message });
+      res.json({ updated: items.length });
+    });
+  });
+});
+
 module.exports = router; 

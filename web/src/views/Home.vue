@@ -52,6 +52,11 @@
       </a>
     </div>
     
+    <div class="sort-bar">
+      <button :class="['engine-btn', {active: !sortByClicks}]" @click="sortByClicks=false">默认排序</button>
+      <button :class="['engine-btn', {active: sortByClicks}]" @click="sortByClicks=true">常用优先</button>
+      <span v-if="searchResults !== null" class="search-tip">全站搜索结果 {{ searchResults.length }} 张（点「站内」外任意菜单退出搜索）</span>
+    </div>
     <CardGrid :cards="filteredCards"/>
     
     <footer class="footer">
@@ -65,8 +70,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue';
-import { getMenus, getCards, getAds } from '../api';
+import { ref, onMounted, computed, watch } from 'vue';
+import { getMenus, getCards, getAds, searchCards } from '../api';
 import MenuBar from '../components/MenuBar.vue';
 import CardGrid from '../components/CardGrid.vue';
 
@@ -122,12 +127,37 @@ function clearSearch() {
   searchQuery.value = '';
 }
 
+const sortByClicks = ref(false);
+const searchResults = ref(null);
+let searchTimer = null;
+
+watch([searchQuery, selectedEngine], () => {
+  clearTimeout(searchTimer);
+  if (selectedEngine.value.name !== 'site' || !searchQuery.value.trim()) {
+    searchResults.value = null;
+    return;
+  }
+  searchTimer = setTimeout(async () => {
+    const res = await searchCards(searchQuery.value.trim());
+    searchResults.value = res.data;
+  }, 300);
+});
+
 const filteredCards = computed(() => {
-  if (!searchQuery.value) return cards.value;
-  return cards.value.filter(card => 
-    card.title.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-    card.url.toLowerCase().includes(searchQuery.value.toLowerCase())
-  );
+  let list;
+  if (searchResults.value !== null) {
+    list = searchResults.value;
+  } else if (!searchQuery.value) {
+    list = cards.value;
+  } else {
+    const q = searchQuery.value.toLowerCase();
+    list = cards.value.filter(card =>
+      card.title.toLowerCase().includes(q) ||
+      card.url.toLowerCase().includes(q) ||
+      (card.desc || '').toLowerCase().includes(q)
+    );
+  }
+  return sortByClicks.value ? [...list].sort((a, b) => (b.clicks || 0) - (a.clicks || 0)) : list;
 });
 
 onMounted(async () => {
@@ -146,6 +176,7 @@ onMounted(async () => {
 });
 
 async function selectMenu(menu, parentMenu = null) {
+  searchResults.value = null;
   if (parentMenu) {
     // 选择的是子菜单
     activeMenu.value = parentMenu;
@@ -313,6 +344,8 @@ async function handleSearch() {
   z-index: 1;
 }
 
+.sort-bar { position: relative; z-index: 2; display: flex; justify-content: center; gap: 5px; padding-bottom: 1rem; align-items: center; flex-wrap: wrap; }
+.search-tip { color: #fff; font-size: .8rem; opacity: .85; }
 .search-section {
   display: flex;
   flex-direction: column;
