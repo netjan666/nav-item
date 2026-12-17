@@ -3,6 +3,12 @@ const db = require('../db');
 const auth = require('./authMiddleware');
 const router = express.Router();
 
+function isSafeUrl(u) {
+  try { const p = new URL(String(u).trim()); return p.protocol === 'http:' || p.protocol === 'https:'; }
+  catch { return false; }
+}
+
+
 // 获取指定菜单的卡片
 router.get('/:menuId', (req, res) => {
   const { subMenuId } = req.query;
@@ -34,6 +40,7 @@ router.get('/:menuId', (req, res) => {
 // 新增、修改、删除卡片需认证
 router.post('/', auth, (req, res) => {
   const { menu_id, sub_menu_id, title, url, logo_url, custom_logo_path, desc, order } = req.body;
+  if (!isSafeUrl(url)) return res.status(400).json({ error: '网址只允许 http/https' });
   db.run('INSERT INTO cards (menu_id, sub_menu_id, title, url, logo_url, custom_logo_path, desc, "order") VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 
     [menu_id, sub_menu_id || null, title, url, logo_url, custom_logo_path, desc, order || 0], function(err) {
     if (err) return res.status(500).json({error: err.message});
@@ -43,6 +50,7 @@ router.post('/', auth, (req, res) => {
 
 router.put('/:id', auth, (req, res) => {
   const { menu_id, sub_menu_id, title, url, logo_url, custom_logo_path, desc, order } = req.body;
+  if (!isSafeUrl(url)) return res.status(400).json({ error: '网址只允许 http/https' });
   db.run('UPDATE cards SET menu_id=?, sub_menu_id=?, title=?, url=?, logo_url=?, custom_logo_path=?, desc=?, "order"=? WHERE id=?', 
     [menu_id, sub_menu_id || null, title, url, logo_url, custom_logo_path, desc, order || 0, req.params.id], function(err) {
     if (err) return res.status(500).json({error: err.message});

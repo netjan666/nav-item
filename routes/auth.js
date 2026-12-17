@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const router = express.Router();
 
-const JWT_SECRET = 'your_jwt_secret_key';
+const JWT_SECRET = require('../config').server.jwtSecret;
 
 function getClientIp(req) {
   let ip = req.headers['x-forwarded-for'] || req.connection.remoteAddress || '';
@@ -29,10 +29,28 @@ function getShanghaiTime() {
   return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
 }
 
+
+// 登录限流：同 IP 连续失败 5 次锁定 15 分钟，成功清零。
+// IP 取 X-Forwarded-For 首个（本站在 Cloudflare/nginx 反代后，XFF 由反代写入；
+// 若直连公网且无反代，XFF 可伪造，此时应改只用 remoteAddress）。
+const loginAttempts = new Map(); // ip -> { fails, lockedUntil }
+function isLocked(ip) {
+  const rec = loginAttempts.get(ip);
+  return rec && rec.lockedUntil > Date.now();
+}
+function recordFail(ip) {
+  const rec = loginAttempts.get(ip) || { fails: 0, lockedUntil: 0 };
+  rec.fails += 1;
+  if (rec.fails >= 5) { rec.lockedUntil = Date.now() + 15 * 60 * 1000; rec.fails = 0; }
+  loginAttempts.set(ip, rec);
+}
+
 router.post('/login', (req, res) => {
+  const ip = getClientIp(req);
+  if (isLocked(ip)) return res.status(429).json({ error: '登录失败次数过多，请 15 分钟后再试' });
   const { username, password } = req.body;
   db.get('SELECT * FROM users WHERE username=?', [username], (err, user) => {
-    if (err || !user) return res.status(401).json({ error: '用户名或密码错误' });
+    if (err || !user) { recordFail(ip); return res.status(401).json({ error: '用户名或密码错误' }); }
     bcrypt.compare(password, user.password, (err, result) => {
       if (result) {
         // 记录上次登录时间和IP
@@ -40,11 +58,12 @@ router.post('/login', (req, res) => {
         const lastLoginIp = user.last_login_ip;
         // 更新为本次登录（上海时间）
         const now = getShanghaiTime();
-        const ip = getClientIp(req);
         db.run('UPDATE users SET last_login_time=?, last_login_ip=? WHERE id=?', [now, ip, user.id]);
+        loginAttempts.delete(ip);
         const token = jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, { expiresIn: '2h' });
         res.json({ token, lastLoginTime, lastLoginIp });
       } else {
+        recordFail(ip);
         res.status(401).json({ error: '用户名或密码错误' });
       }
     });

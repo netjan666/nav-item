@@ -131,6 +131,8 @@ async function importTree(tree, mode) {
   async function addCards(cards, menuId, subId) {
     for (const c of cards || []) {
       if (!c.url || !c.title) { skipped++; continue; }
+      try { const p = new URL(String(c.url).trim()); if (p.protocol !== 'http:' && p.protocol !== 'https:') { skipped++; continue; } }
+      catch { skipped++; continue; }
       const key = String(c.url).trim().toLowerCase();
       if (existingUrls.has(key)) { skipped++; continue; }
       existingUrls.add(key);

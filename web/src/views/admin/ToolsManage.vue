@@ -40,7 +40,7 @@
           <tr v-for="r in filteredResults" :key="r.id">
             <td><input type="checkbox" :value="r.id" v-model="deadSelected" :disabled="!['dead', 'blocked', 'server_error', 'weird'].includes(r.status)" /></td>
             <td>{{ r.title }}</td>
-            <td class="url-cell"><a :href="r.url" target="_blank">{{ r.url }}</a></td>
+            <td class="url-cell"><a :href="safeUrl(r.url)" target="_blank">{{ r.url }}</a></td>
             <td>{{ r.menu }}</td>
             <td><span :class="['badge', r.status]">{{ statusText(r) }}</span></td>
           </tr>
@@ -86,6 +86,7 @@
 </template>
 
 <script setup>
+function safeUrl(u) { return /^https?:\/\//i.test(String(u || '').trim()) ? u : '#'; }
 import { ref, computed } from 'vue';
 import { exportJson, exportHtml, importFile, checkLinks, getDuplicates, batchDeleteCards, batchFavicon, backupDb, restoreDb } from '../../api';
 

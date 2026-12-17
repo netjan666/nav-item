@@ -41,13 +41,13 @@
     
     <!-- 左侧广告条 -->
     <div v-if="leftAds.length" class="ad-space-fixed left-ad-fixed">
-      <a v-for="ad in leftAds" :key="ad.id" :href="ad.url" target="_blank">
+      <a v-for="ad in leftAds" :key="ad.id" :href="safeUrl(ad.url)" target="_blank">
         <img :src="ad.img" alt="广告" />
       </a>
     </div>
     <!-- 右侧广告条 -->
     <div v-if="rightAds.length" class="ad-space-fixed right-ad-fixed">
-      <a v-for="ad in rightAds" :key="ad.id" :href="ad.url" target="_blank">
+      <a v-for="ad in rightAds" :key="ad.id" :href="safeUrl(ad.url)" target="_blank">
         <img :src="ad.img" alt="广告" />
       </a>
     </div>
@@ -70,6 +70,7 @@
 </template>
 
 <script setup>
+function safeUrl(u) { return /^https?:\/\//i.test(String(u || '').trim()) ? u : '#'; }
 import { ref, onMounted, computed, watch } from 'vue';
 import { getMenus, getCards, getAds, searchCards } from '../api';
 import MenuBar from '../components/MenuBar.vue';

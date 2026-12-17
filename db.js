@@ -271,7 +271,12 @@ db.serialize(() => {
   // 插入默认管理员账号
   db.get('SELECT COUNT(*) as count FROM users', (err, row) => {
     if (row && row.count === 0) {
-      const passwordHash = bcrypt.hashSync(config.admin.password, 10);
+      let adminPassword = config.admin.password;
+      if (!adminPassword) {
+        adminPassword = require('crypto').randomBytes(12).toString('base64url');
+        console.log('未设 ADMIN_PASSWORD，已随机生成管理员密码（仅显示一次）: ' + adminPassword);
+      }
+      const passwordHash = bcrypt.hashSync(adminPassword, 10);
       db.run('INSERT INTO users (username, password) VALUES (?, ?)', [config.admin.username, passwordHash]);
     }
   });

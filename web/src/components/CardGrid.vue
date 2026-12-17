@@ -3,7 +3,7 @@
     <div v-for="(card, index) in cards" :key="card.id" 
          class="link-item" 
          :style="getCardStyle(index)">
-      <a :href="card.url" target="_blank" :title="getTooltip(card)" @click="onClick(card)">
+      <a :href="safeUrl(card.url)" target="_blank" :title="getTooltip(card)" @click="onClick(card)">
         <img class="link-icon" :src="getLogo(card)" alt="" @error="onImgError($event, card)" loading="lazy">
         <span class="link-text">{{ truncate(card.title) }}</span>
       </a>
@@ -17,6 +17,7 @@ import { clickCard } from '../api';
 
 const props = defineProps({ cards: Array });
 function onClick(card) { clickCard(card.id); }
+function safeUrl(u) { return /^https?:\/\//i.test(String(u || '').trim()) ? u : '#'; }
 
 // 动画状态
 const animationClass = ref('');

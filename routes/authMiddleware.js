@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const JWT_SECRET = 'your_jwt_secret_key';
+const JWT_SECRET = require('../config').server.jwtSecret;
 
 function authMiddleware(req, res, next) {
   const auth = req.headers.authorization;
