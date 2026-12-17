@@ -88,7 +88,7 @@
 <script setup>
 function safeUrl(u) { return /^https?:\/\//i.test(String(u || '').trim()) ? u : '#'; }
 import { ref, computed } from 'vue';
-import { exportJson, exportHtml, importFile, checkLinks, getDuplicates, batchDeleteCards, batchFavicon, backupDb, restoreDb } from '../../api';
+import { exportJson, exportHtml, importFile, checkLinks, getDuplicates, batchDeleteCards, batchFavicon, batchFaviconStatus, backupDb, restoreDb } from '../../api';
 
 const importMode = ref('merge');
 const importResult = ref('');
@@ -196,9 +196,22 @@ async function keepOne(group, keep) {
 
 async function doBatchFavicon() {
   faviconBusy.value = true;
+  faviconResult.value = '抓取中…';
   try {
     const res = await batchFavicon();
-    faviconResult.value = `共 ${res.data.total} 张没图标，补上 ${res.data.updated} 张，失败 ${res.data.failed} 张。`;
+    const jobId = res.data.job_id;
+    // 后台任务 + 轮询进度，避免单个请求超时被 Cloudflare 判 524
+    for (;;) {
+      await new Promise(r => setTimeout(r, 2000));
+      const st = await batchFaviconStatus(jobId);
+      const j = st.data;
+      faviconResult.value = `抓取中… ${j.done}/${j.total}，已补上 ${j.updated} 张，失败 ${j.failed} 张。`;
+      if (j.finished) {
+        const reasons = Object.entries(j.reasons || {}).map(([k, v]) => `${k} ${v}`).join('，');
+        faviconResult.value = `完成：共 ${j.total} 张没图标，补上 ${j.updated} 张，失败 ${j.failed} 张${reasons ? '（' + reasons + '）' : ''}。`;
+        break;
+      }
+    }
   } catch (err) {
     faviconResult.value = '失败：' + (err.response?.data?.error || err.message);
   }

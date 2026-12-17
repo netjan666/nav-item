@@ -309,75 +309,132 @@ router.get('/duplicates', auth, async (req, res) => {
 });
 
 // ---------- 5. 自动抓图标 ----------
-function fetchText(urlStr, timeoutMs = 8000, redirects = 0) {
+// 单张短超时快速失败；批量走后台任务 + 进度查询，避免一个请求跑超过
+// Cloudflare 约 100 秒被判 524。
+function fetchText(urlStr, timeoutMs = 6000, redirects = 0) {
   return new Promise(resolve => {
     let u;
-    try { u = new URL(urlStr); } catch { return resolve(null); }
-    if (isPrivateHost(u.hostname)) return resolve(null);
+    try { u = new URL(urlStr); } catch { return resolve({ error: 'badurl' }); }
+    if (!/^https?:$/.test(u.protocol)) return resolve({ error: 'badurl' });
+    if (isPrivateHost(u.hostname)) return resolve({ error: 'private' });
     const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.request(u, { method: 'GET', timeout: timeoutMs, headers: { 'User-Agent': 'Mozilla/5.0 (nav-item favicon)' } }, resp => {
-      clearTimeout(timer);
-      if ([301, 302, 303, 307, 308].includes(resp.statusCode) && resp.headers.location && redirects < 5) {
+    let done = false;
+    const finish = v => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+    const req = lib.request(u, { method: 'GET', timeout: timeoutMs, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 'Accept': 'text/html,*/*' } }, resp => {
+      if ([301, 302, 303, 307, 308].includes(resp.statusCode) && resp.headers.location && redirects < 3) {
         resp.resume();
-        return resolve(fetchText(new URL(resp.headers.location, u).toString(), timeoutMs, redirects + 1));
+        return finish(fetchText(new URL(resp.headers.location, u).toString(), timeoutMs, redirects + 1));
       }
-      if (resp.statusCode !== 200) { resp.resume(); return resolve(null); }
+      if (resp.statusCode !== 200) {
+        resp.resume();
+        const blocked = [401, 403, 405, 406, 417, 429].includes(resp.statusCode);
+        return finish({ error: blocked ? 'blocked' : 'http', status: resp.statusCode });
+      }
       let data = '';
       resp.setEncoding('utf8');
-      resp.on('data', chunk => { data += chunk; if (data.length > 300000) req.destroy(); });
-      resp.on('end', () => resolve({ html: data, finalUrl: u.toString() }));
+      resp.on('data', chunk => { data += chunk; if (data.length > 200000) { req.destroy(); finish({ html: data, finalUrl: u.toString() }); } });
+      resp.on('end', () => finish({ html: data, finalUrl: u.toString() }));
+      resp.on('error', () => finish({ error: 'unreachable' }));
     });
-    const timer = setTimeout(() => { req.destroy(); resolve(null); }, timeoutMs + 2000);
-    req.on('timeout', () => { clearTimeout(timer); req.destroy(); resolve(null); });
-    req.on('error', () => { clearTimeout(timer); resolve(null); });
+    const timer = setTimeout(() => { req.destroy(); finish({ error: 'timeout' }); }, timeoutMs);
+    req.on('timeout', () => { req.destroy(); finish({ error: 'timeout' }); });
+    req.on('error', e => finish({ error: e.code === 'ENOTFOUND' ? 'dns' : 'unreachable', detail: e.code }));
     req.end();
   });
 }
 
+function headOk(urlStr, timeoutMs = 4000) {
+  return new Promise(resolve => {
+    let u;
+    try { u = new URL(urlStr); } catch { return resolve(false); }
+    if (isPrivateHost(u.hostname)) return resolve(false);
+    const lib = u.protocol === 'https:' ? https : http;
+    let done = false;
+    const finish = v => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+    const req = lib.request(u, { method: 'HEAD', timeout: timeoutMs, headers: { 'User-Agent': 'Mozilla/5.0 (nav-item favicon)' } }, resp => {
+      resp.resume();
+      finish(resp.statusCode >= 200 && resp.statusCode < 400);
+    });
+    const timer = setTimeout(() => { req.destroy(); finish(false); }, timeoutMs);
+    req.on('timeout', () => { req.destroy(); finish(false); });
+    req.on('error', () => finish(false));
+    req.end();
+  });
+}
+
+const FAVICON_REASONS = {
+  badurl: '网址无效', private: '内网地址，服务器抓不到',
+  timeout: '站点响应超时', blocked: '站点拦截了服务器请求',
+  dns: '域名解析失败', unreachable: '站点连不上',
+  http: '站点返回错误', 'no-icon': '站点没有图标'
+};
+
 async function findFavicon(urlStr) {
   let u;
-  try { u = new URL(urlStr); } catch { return null; }
-  if (isPrivateHost(u.hostname)) return null;
+  try { u = new URL(urlStr); } catch { return { error: 'badurl' }; }
+  if (isPrivateHost(u.hostname)) return { error: 'private' };
   const page = await fetchText(urlStr);
-  if (page) {
+  if (page.html) {
     const linkRe = /<link[^>]+rel=["'][^"']*icon[^"']*["'][^>]*>/gi;
-    let m, best = null;
+    let m;
     while ((m = linkRe.exec(page.html)) !== null) {
       const href = m[0].match(/href=["']([^"']+)["']/i);
-      if (href) { best = href[1]; break; }
-    }
-    if (best) {
-      try { return new URL(best, page.finalUrl).toString(); } catch { /* ignore */ }
+      if (href) {
+        try { return { icon: new URL(href[1], page.finalUrl).toString() }; } catch { /* ignore */ }
+      }
     }
   }
-  return u.origin + '/favicon.ico';
+  // 页面抓不到或没声明图标时，试默认 /favicon.ico 并验证存在
+  const fallback = u.origin + '/favicon.ico';
+  if (await headOk(fallback)) return { icon: fallback };
+  return { error: page.error && page.error !== 'http' ? page.error : 'no-icon', status: page.status };
 }
 
 router.post('/favicon', auth, async (req, res) => {
   try {
     const { url } = req.body || {};
     if (!url) return res.status(400).json({ error: 'url 不能为空' });
-    const icon = await findFavicon(url);
-    if (!icon) return res.status(404).json({ error: '抓不到图标（内网地址或站点无响应）' });
-    res.json({ logo_url: icon });
+    const r = await findFavicon(url);
+    if (!r.icon) return res.status(404).json({ error: '抓不到图标：' + (FAVICON_REASONS[r.error] || r.error) + (r.status ? `（HTTP ${r.status}）` : '') });
+    res.json({ logo_url: r.icon });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// 批量：后台任务，前端轮询进度。任务只存内存，重启即清。
+const faviconJobs = new Map();
 router.post('/favicon/batch', auth, async (req, res) => {
   try {
+    for (const j of faviconJobs.values()) {
+      if (!j.finished) return res.json({ job_id: j.id, total: j.total, running: true });
+    }
     const cards = await all("SELECT id, url FROM cards WHERE (logo_url IS NULL OR logo_url = '') AND (custom_logo_path IS NULL OR custom_logo_path = '')");
-    let updated = 0, failed = 0, idx = 0;
-    const workers = Array.from({ length: 8 }, async () => {
-      while (idx < cards.length) {
-        const c = cards[idx++];
-        const icon = await findFavicon(c.url);
-        if (icon) { await run('UPDATE cards SET logo_url = ? WHERE id = ?', [icon, c.id]); updated++; }
-        else failed++;
-      }
-    });
-    await Promise.all(workers);
-    res.json({ total: cards.length, updated, failed });
+    const job = { id: Date.now().toString(36), total: cards.length, done: 0, updated: 0, failed: 0, reasons: {}, finished: false };
+    faviconJobs.set(job.id, job);
+    (async () => {
+      let idx = 0;
+      const workers = Array.from({ length: 8 }, async () => {
+        while (idx < cards.length) {
+          const c = cards[idx++];
+          try {
+            const r = await findFavicon(c.url);
+            if (r.icon) { await run('UPDATE cards SET logo_url = ? WHERE id = ?', [r.icon, c.id]); job.updated++; }
+            else { job.failed++; const k = FAVICON_REASONS[r.error] || r.error; job.reasons[k] = (job.reasons[k] || 0) + 1; }
+          } catch { job.failed++; }
+          job.done++;
+        }
+      });
+      await Promise.all(workers);
+      job.finished = true;
+      setTimeout(() => faviconJobs.delete(job.id), 10 * 60 * 1000);
+    })();
+    res.json({ job_id: job.id, total: job.total });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.get('/favicon/batch/:id', auth, (req, res) => {
+  const job = faviconJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: '任务不存在（可能已完成并过期，或服务重启过）' });
+  res.json(job);
 });
 
 // ---------- 8. 数据库备份/恢复 ----------

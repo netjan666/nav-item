@@ -58,8 +58,9 @@ export const importFile = (file, mode) => {
 };
 export const checkLinks = () => axios.post(`${BASE}/tools/check-links`, {}, { headers: authHeaders(), timeout: 300000 });
 export const getDuplicates = () => axios.get(`${BASE}/tools/duplicates`, { headers: authHeaders() });
-export const fetchFavicon = (url) => axios.post(`${BASE}/tools/favicon`, { url }, { headers: authHeaders(), timeout: 30000 });
-export const batchFavicon = () => axios.post(`${BASE}/tools/favicon/batch`, {}, { headers: authHeaders(), timeout: 300000 });
+export const fetchFavicon = (url) => axios.post(`${BASE}/tools/favicon`, { url }, { headers: authHeaders(), timeout: 20000 });
+export const batchFavicon = () => axios.post(`${BASE}/tools/favicon/batch`, {}, { headers: authHeaders(), timeout: 20000 });
+export const batchFaviconStatus = (id) => axios.get(`${BASE}/tools/favicon/batch/${id}`, { headers: authHeaders(), timeout: 30000 });
 export const backupDb = () => axios.get(`${BASE}/tools/backup`, { headers: authHeaders(), responseType: 'blob' });
 export const restoreDb = (file) => {
   const fd = new FormData(); fd.append('file', file);
