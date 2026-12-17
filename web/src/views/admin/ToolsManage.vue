@@ -88,7 +88,7 @@
 <script setup>
 function safeUrl(u) { return /^https?:\/\//i.test(String(u || '').trim()) ? u : '#'; }
 import { ref, computed } from 'vue';
-import { exportJson, exportHtml, importFile, checkLinks, getDuplicates, batchDeleteCards, batchFavicon, batchFaviconStatus, backupDb, restoreDb } from '../../api';
+import { exportJson, exportHtml, importFile, checkLinks, checkLinksStatus, getDuplicates, batchDeleteCards, batchFavicon, batchFaviconStatus, backupDb, restoreDb } from '../../api';
 
 const importMode = ref('merge');
 const importResult = ref('');
@@ -160,14 +160,25 @@ function statusText(r) {
 
 async function doCheck() {
   checking.value = true;
-  checkSummary.value = '';
+  checkSummary.value = '检测中…';
   try {
     const res = await checkLinks();
-    const all = res.data.results;
-    deadResults.value = all.filter(r => r.status !== 'ok');
-    deadSelected.value = deadResults.value.filter(r => r.status === 'dead').map(r => r.id);
-    const n = s => all.filter(r => r.status === s).length;
-    checkSummary.value = `共 ${res.data.total} 张：正常 ${n('ok')}，真死链 ${n('dead')}，被拦截/需登录 ${n('blocked')}，服务器错误 ${n('server_error')}，响应异常 ${n('weird')}，内网无法检测 ${n('private')}。`;
+    const jobId = res.data.job_id;
+    // 后台任务 + 轮询进度，避免单个请求超时被 Cloudflare 判 524
+    for (;;) {
+      await new Promise(r => setTimeout(r, 2000));
+      const st = await checkLinksStatus(jobId);
+      const j = st.data;
+      const c = j.counts || {};
+      checkSummary.value = `检测中… ${j.done}/${j.total}，正常 ${c.ok || 0}，真死链 ${c.dead || 0}，被拦截/需登录 ${c.blocked || 0}，服务器错误 ${c.server_error || 0}，响应异常 ${c.weird || 0}，内网无法检测 ${c.private || 0}。`;
+      if (j.finished) {
+        const all = j.results || [];
+        deadResults.value = all.filter(r => r.status !== 'ok');
+        deadSelected.value = deadResults.value.filter(r => r.status === 'dead').map(r => r.id);
+        checkSummary.value = `共 ${j.total} 张：正常 ${c.ok || 0}，真死链 ${c.dead || 0}，被拦截/需登录 ${c.blocked || 0}，服务器错误 ${c.server_error || 0}，响应异常 ${c.weird || 0}，内网无法检测 ${c.private || 0}。`;
+        break;
+      }
+    }
   } catch (err) {
     checkSummary.value = '检测失败：' + (err.response?.data?.error || err.message);
   }
