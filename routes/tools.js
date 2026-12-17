@@ -270,24 +270,51 @@ async function checkUrl(urlStr, timeoutMs = 8000, redirects = 0) {
   return { status: classifyCode(r.code), detail: `HTTP ${r.code}` };
 }
 
+// 死链检测走后台任务 + 前端轮询进度，避免单个请求跑超过
+// Cloudflare 约 100 秒被判 524（与批量抓图标同一模式）。任务只存内存。
+const checkJobs = new Map();
 router.post('/check-links', auth, async (req, res) => {
   try {
+    for (const j of checkJobs.values()) {
+      if (!j.finished) return res.json({ job_id: j.id, total: j.total, running: true });
+    }
     const cards = await all(`SELECT c.id, c.title, c.url, m.name AS menu_name, s.name AS sub_name
       FROM cards c LEFT JOIN sub_menus s ON s.id = c.sub_menu_id LEFT JOIN menus m ON m.id = COALESCE(c.menu_id, s.parent_id)
       ORDER BY c.id`);
-    const results = new Array(cards.length);
-    let idx = 0;
-    const workers = Array.from({ length: 10 }, async () => {
-      while (idx < cards.length) {
-        const i = idx++;
-        const c = cards[i];
-        const r = await checkUrl(c.url);
-        results[i] = { id: c.id, title: c.title, url: c.url, menu: c.sub_name ? `${c.menu_name || '未分类'} / ${c.sub_name}` : (c.menu_name || '未分类'), ...r };
-      }
-    });
-    await Promise.all(workers);
-    res.json({ total: cards.length, results });
+    const job = {
+      id: Date.now().toString(36), total: cards.length, done: 0, finished: false,
+      counts: { ok: 0, dead: 0, blocked: 0, server_error: 0, weird: 0, private: 0, invalid: 0, skipped: 0 },
+      results: new Array(cards.length)
+    };
+    checkJobs.set(job.id, job);
+    (async () => {
+      let idx = 0;
+      const workers = Array.from({ length: 10 }, async () => {
+        while (idx < cards.length) {
+          const i = idx++;
+          const c = cards[i];
+          let r;
+          try { r = await checkUrl(c.url); }
+          catch (e) { r = classifyError(e); }
+          job.results[i] = { id: c.id, title: c.title, url: c.url, menu: c.sub_name ? `${c.menu_name || '未分类'} / ${c.sub_name}` : (c.menu_name || '未分类'), ...r };
+          job.counts[r.status] = (job.counts[r.status] || 0) + 1;
+          job.done++;
+        }
+      });
+      await Promise.all(workers);
+      job.finished = true;
+      setTimeout(() => checkJobs.delete(job.id), 10 * 60 * 1000);
+    })().catch(() => { job.finished = true; });
+    res.json({ job_id: job.id, total: job.total });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+router.get('/check-links/:id', auth, (req, res) => {
+  const job = checkJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: '任务不存在（可能已完成并过期，或服务重启过）' });
+  // 未跑完只回进度，跑完才带全量结果，避免轮询时反复传大列表
+  const { id, total, done, finished, counts } = job;
+  res.json(finished ? { id, total, done, finished, counts, results: job.results } : { id, total, done, finished, counts });
 });
 
 // ---------- 4. 重复网址 ----------
