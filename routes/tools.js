@@ -200,32 +200,72 @@ function isPrivateHost(hostname) {
   return false;
 }
 
-function checkUrl(urlStr, timeoutMs = 8000, redirects = 0) {
+// 状态分类：ok 正常 / blocked 可达但被拦截或需登录（不算死链）/ dead 真死链 /
+// server_error 服务器 5xx / weird 可达但响应异常（不算死链）/ private 内网 / invalid / skipped
+const BLOCKED_CODES = [401, 403, 405, 406, 417, 429];
+function classifyCode(code) {
+  if (code >= 200 && code < 400) return 'ok';
+  if (code === 404 || code === 410) return 'dead';
+  if (code >= 500) return 'server_error';
+  if (BLOCKED_CODES.includes(code) || (code >= 400 && code < 500)) return 'blocked';
+  return 'weird';
+}
+function classifyError(e) {
+  const code = e.code || '';
+  if (code.startsWith('HPE_')) return { status: 'weird', detail: `响应解析异常 ${code}` };
+  if (['ENOTFOUND', 'EAI_AGAIN'].includes(code)) return { status: 'dead', detail: 'DNS 解析失败' };
+  if (code === 'ECONNREFUSED') return { status: 'dead', detail: '连接被拒绝' };
+  if (['ETIMEDOUT', 'ESOCKETTIMEDOUT'].includes(code)) return { status: 'dead', detail: '连接超时' };
+  if (code === 'ECONNRESET') return { status: 'dead', detail: '连接被重置' };
+  if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO|ERR_TLS/.test(code)) return { status: 'dead', detail: `证书错误 ${code}` };
+  return { status: 'weird', detail: code || e.message };
+}
+
+const BROWSER_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
+};
+
+function requestOnce(u, method, timeoutMs) {
   return new Promise(resolve => {
-    let u;
-    try { u = new URL(urlStr); } catch { return resolve({ status: 'invalid', detail: '网址格式无效' }); }
-    if (!['http:', 'https:'].includes(u.protocol)) return resolve({ status: 'skipped', detail: '非 http(s) 链接' });
-    if (isPrivateHost(u.hostname)) return resolve({ status: 'private', detail: '内网地址无法检测' });
     const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.request(u, {
-      method: 'GET', timeout: timeoutMs,
-      headers: { 'User-Agent': 'Mozilla/5.0 (nav-item link checker)', Accept: '*/*' }
-    }, resp => {
-      clearTimeout(timer);
+    let settled = false;
+    const done = v => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } };
+    const req = lib.request(u, { method, timeout: timeoutMs, headers: BROWSER_HEADERS }, resp => {
       const code = resp.statusCode;
-      resp.resume();
-      if ([301, 302, 303, 307, 308].includes(code) && resp.headers.location && redirects < 5) {
-        const next = new URL(resp.headers.location, u).toString();
-        return resolve(checkUrl(next, timeoutMs, redirects + 1));
-      }
-      if (code >= 200 && code < 400) resolve({ status: 'ok', detail: `HTTP ${code}` });
-      else resolve({ status: 'dead', detail: `HTTP ${code}` });
+      const location = resp.headers.location;
+      // 只读响应头，立即断开，不下载正文
+      resp.destroy();
+      req.destroy();
+      done({ code, location });
     });
-    const timer = setTimeout(() => { req.destroy(); resolve({ status: 'dead', detail: '超时' }); }, timeoutMs + 2000);
-    req.on('timeout', () => { clearTimeout(timer); req.destroy(); resolve({ status: 'dead', detail: '超时' }); });
-    req.on('error', e => { clearTimeout(timer); resolve({ status: 'dead', detail: e.code || e.message }); });
+    const timer = setTimeout(() => { req.destroy(); done({ error: { code: 'ETIMEDOUT' } }); }, timeoutMs + 2000);
+    req.on('timeout', () => { req.destroy(); done({ error: { code: 'ETIMEDOUT' } }); });
+    req.on('error', e => done({ error: e }));
     req.end();
   });
+}
+
+async function checkUrl(urlStr, timeoutMs = 8000, redirects = 0) {
+  let u;
+  try { u = new URL(urlStr); } catch { return { status: 'invalid', detail: '网址格式无效' }; }
+  if (!['http:', 'https:'].includes(u.protocol)) return { status: 'skipped', detail: '非 http(s) 链接' };
+  if (isPrivateHost(u.hostname)) return { status: 'private', detail: '内网地址无法检测' };
+  // 先 HEAD，被拒（403/405 等）再降级 GET 复核，避免误判
+  let r = await requestOnce(u, 'HEAD', timeoutMs);
+  if (r.error || BLOCKED_CODES.includes(r.code) || r.code === 404) {
+    const g = await requestOnce(u, 'GET', timeoutMs);
+    // GET 拿到明确状态码就以 GET 为准；GET 也报错则保留信息更明确的那个
+    if (!g.error || r.error) r = g;
+  }
+  if (r.error) return classifyError(r.error);
+  if ([301, 302, 303, 307, 308].includes(r.code) && r.location && redirects < 5) {
+    let next;
+    try { next = new URL(r.location, u).toString(); } catch { return { status: 'weird', detail: `重定向地址异常 HTTP ${r.code}` }; }
+    return checkUrl(next, timeoutMs, redirects + 1);
+  }
+  return { status: classifyCode(r.code), detail: `HTTP ${r.code}` };
 }
 
 router.post('/check-links', auth, async (req, res) => {

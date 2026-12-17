@@ -28,11 +28,17 @@
         </button>
       </div>
       <p v-if="checkSummary" class="result">{{ checkSummary }}</p>
-      <table v-if="deadResults.length" class="tool-table">
+      <div v-if="deadResults.length" class="row">
+        <button v-for="f in checkFilters" :key="f.value" class="btn btn-sm" :class="{ 'btn-filter-off': checkFilter !== f.value }" @click="checkFilter = f.value">
+          {{ f.label }} {{ filterCount(f.value) }}
+        </button>
+      </div>
+      <p v-if="deadResults.length" class="hint">默认只勾选真死链（DNS 失败/连接拒绝/404/410）；「被拦截/需登录」是站点活着但拒绝检测请求，不要删。</p>
+      <table v-if="filteredResults.length" class="tool-table">
         <thead><tr><th></th><th>标题</th><th>网址</th><th>分类</th><th>状态</th></tr></thead>
         <tbody>
-          <tr v-for="r in deadResults" :key="r.id">
-            <td><input type="checkbox" :value="r.id" v-model="deadSelected" :disabled="r.status !== 'dead'" /></td>
+          <tr v-for="r in filteredResults" :key="r.id">
+            <td><input type="checkbox" :value="r.id" v-model="deadSelected" :disabled="!['dead', 'blocked', 'server_error', 'weird'].includes(r.status)" /></td>
             <td>{{ r.title }}</td>
             <td class="url-cell"><a :href="r.url" target="_blank">{{ r.url }}</a></td>
             <td>{{ r.menu }}</td>
@@ -80,7 +86,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { exportJson, exportHtml, importFile, checkLinks, getDuplicates, batchDeleteCards, batchFavicon, backupDb, restoreDb } from '../../api';
 
 const importMode = ref('merge');
@@ -89,6 +95,27 @@ const checking = ref(false);
 const checkSummary = ref('');
 const deadResults = ref([]);
 const deadSelected = ref([]);
+const checkFilter = ref('all');
+const checkFilters = [
+  { value: 'all', label: '全部异常' },
+  { value: 'dead', label: '真死链' },
+  { value: 'blocked', label: '被拦截/需登录' },
+  { value: 'server_error', label: '服务器错误' },
+  { value: 'weird', label: '响应异常' },
+  { value: 'other', label: '内网/其他' }
+];
+function filterCount(v) {
+  if (v === 'all') return deadResults.value.length;
+  if (v === 'other') return deadResults.value.filter(r => ['private', 'invalid', 'skipped'].includes(r.status)).length;
+  return deadResults.value.filter(r => r.status === v).length;
+}
+const filteredResults = computed(() => {
+  const order = { dead: 0, server_error: 1, blocked: 2, weird: 3, private: 4, invalid: 5, skipped: 6 };
+  const list = checkFilter.value === 'all' ? deadResults.value
+    : checkFilter.value === 'other' ? deadResults.value.filter(r => ['private', 'invalid', 'skipped'].includes(r.status))
+    : deadResults.value.filter(r => r.status === checkFilter.value);
+  return [...list].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+});
 const dupGroups = ref([]);
 const dupLoaded = ref(false);
 const faviconBusy = ref(false);
@@ -121,7 +148,13 @@ async function doImport(e) {
 }
 
 function statusText(r) {
-  return { dead: '打不开 ' + r.detail, private: '内网地址无法检测', invalid: '网址无效', skipped: r.detail }[r.status] || r.detail;
+  return {
+    dead: '真死链 ' + r.detail,
+    blocked: '可达·被拦截/需登录 ' + r.detail,
+    server_error: '服务器错误 ' + r.detail,
+    weird: '可达·响应异常 ' + r.detail,
+    private: '内网地址无法检测', invalid: '网址无效', skipped: r.detail
+  }[r.status] || r.detail;
 }
 
 async function doCheck() {
@@ -132,10 +165,8 @@ async function doCheck() {
     const all = res.data.results;
     deadResults.value = all.filter(r => r.status !== 'ok');
     deadSelected.value = deadResults.value.filter(r => r.status === 'dead').map(r => r.id);
-    const ok = all.filter(r => r.status === 'ok').length;
-    const dead = all.filter(r => r.status === 'dead').length;
-    const priv = all.filter(r => r.status === 'private').length;
-    checkSummary.value = `共 ${res.data.total} 张：正常 ${ok}，打不开 ${dead}，内网无法检测 ${priv}。`;
+    const n = s => all.filter(r => r.status === s).length;
+    checkSummary.value = `共 ${res.data.total} 张：正常 ${n('ok')}，真死链 ${n('dead')}，被拦截/需登录 ${n('blocked')}，服务器错误 ${n('server_error')}，响应异常 ${n('weird')}，内网无法检测 ${n('private')}。`;
   } catch (err) {
     checkSummary.value = '检测失败：' + (err.response?.data?.error || err.message);
   }
@@ -211,6 +242,10 @@ async function doRestore(e) {
 .url-cell { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { padding: 2px 8px; border-radius: 10px; font-size: .8rem; }
 .badge.dead { background: #fee2e2; color: #b91c1c; }
+.badge.blocked { background: #dbeafe; color: #1d4ed8; }
+.badge.server_error { background: #ffedd5; color: #c2410c; }
+.badge.weird { background: #ede9fe; color: #6d28d9; }
+.btn-filter-off { background: #e5e7eb; color: #374151; }
 .badge.private { background: #fef3c7; color: #92400e; }
 .badge.invalid, .badge.skipped { background: #e5e7eb; color: #374151; }
 .dup-group { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
